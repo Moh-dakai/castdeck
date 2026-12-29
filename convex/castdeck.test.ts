@@ -7,6 +7,7 @@ import {
   buildDeterministicPitchFromScrape,
   buildScriptTimedCaptions,
   normalizeAndValidateUrl,
+  verifyScriptAgainstSource,
 } from "./pipelineHelpers";
 
 const modules = import.meta.glob([
@@ -120,5 +121,41 @@ describe("CastDeck backend & helpers", () => {
     });
     expect(vttRes.status).toBe(200);
     expect(await vttRes.text()).toContain("Hello world");
+
+    await t.mutation(api.reactions.sendReaction, {
+      deckId,
+      sceneId: firstSceneId,
+      timestampMs: 2500,
+      kind: "fire",
+      author: "Viewer 1",
+    });
+    const withReaction = await t.query(api.decks.getDeckWorkspace, { deckId });
+    expect(withReaction?.reactions).toHaveLength(1);
+    expect(withReaction?.reactions[0].kind).toBe("fire");
+
+    await t.mutation(api.decks.fitDeckToBudget, {
+      deckId,
+      targetDurationSec: 28,
+    });
+    const fitted = await t.query(api.decks.getDeckWorkspace, { deckId });
+    const totalFittedSec = (fitted?.scenes ?? []).reduce(
+      (sum, s) => sum + s.durationSec,
+      0,
+    );
+    expect(totalFittedSec).toBeLessThanOrEqual(28);
+  });
+
+  it("flags fabricated metrics and verifies source-grounded claims", () => {
+    const source =
+      "CastDeck scrapes product URLs with Firecrawl and syncs scenes in under 50ms on Convex.";
+    const report = verifyScriptAgainstSource(
+      "CastDeck scrapes product URLs with Firecrawl in under 50ms. It guarantees $999 revenue overnight.",
+      source,
+    );
+    expect(report.claims).toHaveLength(2);
+    expect(report.claims[0].verified).toBe(true);
+    expect(report.claims[1].verified).toBe(false);
+    expect(report.claims[1].reason).toContain("$999");
+    expect(report.score).toBe(50);
   });
 });

@@ -104,6 +104,7 @@ export const ingestUrlAndBuildDeck = action({
         scrapeSource,
         heroImageUrl: ogImage,
         scrapedExcerpt: markdown.slice(0, 1200),
+        fullScrapedText: markdown.slice(0, 12000),
       });
 
       const deterministicFallback = buildDeterministicPitchFromScrape({

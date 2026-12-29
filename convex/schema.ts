@@ -22,6 +22,19 @@ export const captionSegmentValidator = v.object({
   text: v.string(),
 });
 
+export const groundingClaimValidator = v.object({
+  sentence: v.string(),
+  verified: v.boolean(),
+  matchedQuote: v.optional(v.string()),
+  reason: v.string(),
+});
+
+export const reactionKindValidator = v.union(
+  v.literal("fire"),
+  v.literal("question"),
+  v.literal("proof"),
+);
+
 export default defineSchema({
   decks: defineTable({
     title: v.string(),
@@ -51,6 +64,8 @@ export default defineSchema({
     brandColor: v.string(),
     heroImageUrl: v.optional(v.string()),
     scrapedExcerpt: v.optional(v.string()),
+    fullScrapedText: v.optional(v.string()),
+    targetDurationSec: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_updatedAt", ["updatedAt"]),
@@ -93,6 +108,8 @@ export default defineSchema({
     transcriptId: v.optional(v.string()),
     vttCaptions: v.optional(v.string()),
     captions: v.optional(v.array(captionSegmentValidator)),
+    groundingScore: v.optional(v.number()),
+    groundingClaims: v.optional(v.array(groundingClaimValidator)),
   }).index("by_deck_order", ["deckId", "order"]),
 
   comments: defineTable({
@@ -105,4 +122,13 @@ export default defineSchema({
   })
     .index("by_scene", ["sceneId", "createdAt"])
     .index("by_deck", ["deckId", "createdAt"]),
+
+  reactions: defineTable({
+    deckId: v.id("decks"),
+    sceneId: v.id("scenes"),
+    timestampMs: v.number(),
+    kind: reactionKindValidator,
+    author: v.string(),
+    createdAt: v.number(),
+  }).index("by_deck", ["deckId", "createdAt"]),
 });

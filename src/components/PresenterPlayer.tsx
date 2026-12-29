@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Download,
+  Film,
+  Flame,
+  HelpCircle,
+  Loader2,
   Pause,
   Play,
+  ShieldCheck,
   SkipBack,
   SkipForward,
   Volume2,
@@ -36,6 +41,21 @@ export interface StudioScene {
     speaker?: string;
     text: string;
   }>;
+  groundingScore?: number;
+  groundingClaims?: Array<{
+    sentence: string;
+    verified: boolean;
+    matchedQuote?: string;
+    reason: string;
+  }>;
+}
+
+export interface TimelineReaction {
+  _id: Id<"reactions">;
+  sceneId: Id<"scenes">;
+  timestampMs: number;
+  kind: "fire" | "question" | "proof";
+  author: string;
 }
 
 const BEAT_COLORS: Record<StudioScene["beatType"], string> = {
@@ -53,6 +73,8 @@ export function PresenterPlayer({
   scenes,
   selectedSceneIndex,
   onSelectSceneIndex,
+  reactions,
+  onSendReaction,
 }: {
   deckTitle: string;
   presenterName: string;
@@ -60,11 +82,19 @@ export function PresenterPlayer({
   scenes: StudioScene[];
   selectedSceneIndex: number;
   onSelectSceneIndex: (index: number) => void;
+  reactions: TimelineReaction[];
+  onSendReaction: (
+    sceneId: Id<"scenes">,
+    kind: "fire" | "question" | "proof",
+    timestampMs: number,
+  ) => Promise<void>;
 }) {
   const activeScene = scenes[selectedSceneIndex] ?? scenes[0];
   const [isPlaying, setIsPlaying] = useState(false);
   const [playAllReel, setPlayAllReel] = useState(true);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [exportingWebm, setExportingWebm] = useState(false);
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [playbackProgress, setPlaybackProgress] = useState<{
     sceneId: string;
     ms: number;
@@ -187,6 +217,134 @@ export function PresenterPlayer({
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  const exportSceneWebm = async () => {
+    if (exportingWebm || typeof document === "undefined") return;
+    const canvas = document.createElement("canvas");
+    canvas.width = 1280;
+    canvas.height = 720;
+    const ctx2d = canvas.getContext("2d");
+    if (!ctx2d || typeof canvas.captureStream !== "function") {
+      setExportStatus("Browser canvas recording unavailable.");
+      return;
+    }
+
+    setExportingWebm(true);
+    setExportStatus("Rendering WebM...");
+    const stream = canvas.captureStream(30);
+    const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+      ? "video/webm;codecs=vp9"
+      : "video/webm";
+    const recorder = new MediaRecorder(stream, { mimeType });
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (ev) => {
+      if (ev.data.size > 0) chunks.push(ev.data);
+    };
+
+    const durationMs = Math.min(15000, Math.max(4000, activeScene.durationSec * 1000));
+    const startedAt = performance.now();
+
+    const drawFrame = (now: number) => {
+      const elapsed = Math.min(durationMs, now - startedAt);
+      const pct = elapsed / durationMs;
+
+      ctx2d.fillStyle = "#09090b";
+      ctx2d.fillRect(0, 0, 1280, 720);
+
+      // Header pill
+      ctx2d.fillStyle = "#f97316";
+      ctx2d.font = "bold 22px sans-serif";
+      ctx2d.fillText(
+        `${deckTitle.toUpperCase()}  •  ${activeScene.beatType.toUpperCase()}`,
+        64,
+        74,
+      );
+
+      // Slide title
+      ctx2d.fillStyle = "#ffffff";
+      ctx2d.font = "bold 46px sans-serif";
+      ctx2d.fillText(activeScene.title.slice(0, 44), 64, 146);
+
+      // Key points
+      ctx2d.fillStyle = "#d4d4d8";
+      ctx2d.font = "28px sans-serif";
+      activeScene.keyPoints.slice(0, 3).forEach((kp, idx) => {
+        ctx2d.fillText(`• ${kp.slice(0, 62)}`, 72, 230 + idx * 58);
+      });
+
+      // Presenter card
+      ctx2d.fillStyle = "#18181b";
+      ctx2d.fillRect(920, 140, 296, 360);
+      ctx2d.strokeStyle = "#f97316";
+      ctx2d.lineWidth = 3;
+      ctx2d.strokeRect(920, 140, 296, 360);
+
+      ctx2d.beginPath();
+      ctx2d.arc(1068, 275, 64 + Math.sin(elapsed / 140) * 5, 0, Math.PI * 2);
+      ctx2d.fillStyle = "rgba(249, 115, 22, 0.22)";
+      ctx2d.fill();
+
+      ctx2d.fillStyle = "#ffffff";
+      ctx2d.font = "bold 24px sans-serif";
+      ctx2d.textAlign = "center";
+      ctx2d.fillText(presenterName, 1068, 395);
+      ctx2d.fillStyle = "#a1a1aa";
+      ctx2d.font = "18px sans-serif";
+      ctx2d.fillText(presenterPersona, 1068, 428);
+      ctx2d.textAlign = "left";
+
+      // Caption bar
+      const cue =
+        activeScene.captions?.find(
+          (c) => elapsed >= c.startMs && elapsed <= c.endMs,
+        )?.text ?? activeScene.script;
+      ctx2d.fillStyle = "rgba(0,0,0,0.85)";
+      ctx2d.fillRect(64, 565, 1152, 86);
+      ctx2d.fillStyle = "#f4f4f5";
+      ctx2d.font = "24px sans-serif";
+      ctx2d.fillText(cue.slice(0, 86), 88, 616);
+
+      // Progress bar
+      ctx2d.fillStyle = "#27272a";
+      ctx2d.fillRect(64, 676, 1152, 8);
+      ctx2d.fillStyle = "#f97316";
+      ctx2d.fillRect(64, 676, 1152 * pct, 8);
+
+      setExportStatus(`Recording ${Math.round(pct * 100)}%`);
+    };
+
+    await new Promise<void>((resolve) => {
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: "video/webm" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${deckTitle.toLowerCase().replace(/\s+/g, "-")}-scene-${selectedSceneIndex + 1}.webm`;
+        a.click();
+        URL.revokeObjectURL(url);
+        resolve();
+      };
+
+      recorder.start(250);
+      const interval = window.setInterval(() => {
+        const now = performance.now();
+        drawFrame(now);
+        if (now - startedAt >= durationMs) {
+          window.clearInterval(interval);
+          recorder.stop();
+        }
+      }, 33);
+    });
+
+    setExportingWebm(false);
+    setExportStatus("Exported .webm");
+    window.setTimeout(() => setExportStatus(null), 2500);
+  };
+
+  const sceneReactions = reactions.filter((r) => r.sceneId === activeScene._id);
+  const fireCount = sceneReactions.filter((r) => r.kind === "fire").length;
+  const questionCount = sceneReactions.filter((r) => r.kind === "question").length;
+  const proofCount = sceneReactions.filter((r) => r.kind === "proof").length;
 
   const progressPct = Math.min(
     100,
@@ -342,11 +500,31 @@ export function PresenterPlayer({
 
       {/* Scrubber & Playback Controls */}
       <div className="border-t border-zinc-800 bg-zinc-900/70 px-4 py-3 space-y-2.5">
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+        <div className="relative h-2 w-full overflow-hidden rounded-full bg-zinc-800">
           <div
             className="h-full bg-orange-500 transition-all duration-100"
             style={{ width: `${progressPct}%` }}
           />
+          {sceneReactions.map((r) => {
+            const leftPct = Math.min(
+              98,
+              Math.max(2, (r.timestampMs / sceneDurationMs) * 100),
+            );
+            return (
+              <span
+                key={r._id}
+                title={`${r.author}: ${r.kind} at ${(r.timestampMs / 1000).toFixed(1)}s`}
+                style={{ left: `${leftPct}%` }}
+                className={`absolute top-0 h-2 w-1.5 -translate-x-1/2 rounded-full ${
+                  r.kind === "fire"
+                    ? "bg-amber-300"
+                    : r.kind === "question"
+                      ? "bg-cyan-300"
+                      : "bg-emerald-300"
+                }`}
+              />
+            );
+          })}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -443,6 +621,60 @@ export function PresenterPlayer({
                 .VTT
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => void exportSceneWebm()}
+              disabled={exportingWebm}
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-300 hover:bg-zinc-800 disabled:opacity-60"
+              title="Render scene slide + presenter + captions to a downloadable .webm video"
+            >
+              {exportingWebm ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-400" />
+              ) : (
+                <Film className="h-3.5 w-3.5 text-orange-400" />
+              )}
+              {exportStatus ?? "Export .webm"}
+            </button>
+          </div>
+        </div>
+
+        {/* Live Audience Reaction Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 pt-2.5">
+          <span className="text-[11px] text-zinc-400">
+            Live Audience Pulse (pins at {(elapsedMs / 1000).toFixed(1)}s):
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                void onSendReaction(activeScene._id, "fire", elapsedMs)
+              }
+              className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20"
+            >
+              <Flame className="h-3 w-3" />
+              Strong Hook ({fireCount})
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void onSendReaction(activeScene._id, "question", elapsedMs)
+              }
+              className="inline-flex items-center gap-1 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/20"
+            >
+              <HelpCircle className="h-3 w-3" />
+              Clarify ({questionCount})
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void onSendReaction(activeScene._id, "proof", elapsedMs)
+              }
+              className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/20"
+            >
+              <ShieldCheck className="h-3 w-3" />
+              Proof ({proofCount})
+            </button>
           </div>
         </div>
 

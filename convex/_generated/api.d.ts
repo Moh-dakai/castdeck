@@ -14,6 +14,7 @@ import type * as http from "../http.js";
 import type * as pipeline from "../pipeline.js";
 import type * as pipelineHelpers from "../pipelineHelpers.js";
 import type * as presence from "../presence.js";
+import type * as reactions from "../reactions.js";
 import type * as scenes from "../scenes.js";
 
 import type {
@@ -29,6 +30,7 @@ declare const fullApi: ApiFromModules<{
   pipeline: typeof pipeline;
   pipelineHelpers: typeof pipelineHelpers;
   presence: typeof presence;
+  reactions: typeof reactions;
   scenes: typeof scenes;
 }>;
 

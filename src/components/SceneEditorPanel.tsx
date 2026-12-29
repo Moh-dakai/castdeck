@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Captions,
@@ -8,6 +9,7 @@ import {
   Loader2,
   MessageSquare,
   Mic,
+  ShieldCheck,
   Square,
   Trash2,
   Upload,
@@ -327,9 +329,21 @@ export function SceneEditorPanel({
       </div>
 
       <div>
-        <label className="block text-xs text-zinc-400">
-          Presenter Spoken Script
-        </label>
+        <div className="flex items-center justify-between">
+          <label className="block text-xs text-zinc-400">
+            Presenter Spoken Script
+          </label>
+          <span className="text-[11px] text-zinc-500">
+            {script.trim().split(/\s+/).filter(Boolean).length} words (~
+            {Math.max(
+              5,
+              Math.round(
+                (script.trim().split(/\s+/).filter(Boolean).length / 145) * 60,
+              ),
+            )}
+            s at 145 wpm)
+          </span>
+        </div>
         <textarea
           rows={3}
           value={script}
@@ -337,6 +351,56 @@ export function SceneEditorPanel({
           className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-orange-500 focus:outline-none"
         />
       </div>
+
+      {/* Deterministic Source-Grounding Check */}
+      {scene.groundingClaims && scene.groundingClaims.length > 0 && (
+        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-3 space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="inline-flex items-center gap-1.5 font-medium text-zinc-200">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+              Deterministic Claim Grounding
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                (scene.groundingScore ?? 0) >= 80
+                  ? "bg-emerald-500/15 text-emerald-300"
+                  : (scene.groundingScore ?? 0) >= 50
+                    ? "bg-amber-500/15 text-amber-300"
+                    : "bg-rose-500/15 text-rose-300"
+              }`}
+            >
+              {scene.groundingScore ?? 0}% verified vs source
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {scene.groundingClaims.map((claim, idx) => (
+              <div
+                key={idx}
+                className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                  claim.verified
+                    ? "border-emerald-500/20 bg-emerald-500/5 text-zinc-300"
+                    : "border-amber-500/30 bg-amber-500/10 text-amber-200"
+                }`}
+              >
+                <div className="flex items-start gap-1.5">
+                  {claim.verified ? (
+                    <Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-400" />
+                  ) : (
+                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-400" />
+                  )}
+                  <div>
+                    <div>{claim.sentence}</div>
+                    <div className="mt-0.5 text-[10px] text-zinc-400">
+                      {claim.reason}
+                      {claim.matchedQuote ? ` — “${claim.matchedQuote}”` : ""}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>

@@ -365,3 +365,181 @@ function formatVttTime(ms: number): string {
   const millis = clamped % 1000;
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(millis).padStart(3, "0")}`;
 }
+
+export interface GroundingClaim {
+  sentence: string;
+  verified: boolean;
+  matchedQuote?: string;
+  reason: string;
+}
+
+export interface GroundingReport {
+  score: number;
+  claims: GroundingClaim[];
+}
+
+const STOPWORDS = new Set([
+  "that",
+  "this",
+  "with",
+  "from",
+  "your",
+  "into",
+  "have",
+  "will",
+  "they",
+  "their",
+  "what",
+  "when",
+  "where",
+  "which",
+  "about",
+  "more",
+  "than",
+  "then",
+  "just",
+  "only",
+  "also",
+  "been",
+  "were",
+  "make",
+  "made",
+  "helps",
+  "team",
+  "teams",
+  "today",
+  "build",
+  "built",
+]);
+
+function extractSignificantTokens(text: string): string[] {
+  return (text.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []).filter(
+    (tok) => !STOPWORDS.has(tok),
+  );
+}
+
+function extractMetrics(text: string): string[] {
+  return (
+    text.match(/[$€£]?\d+(?:[.,]\d+)?%?(?:x|ms|s|m|k|b)?/gi) ?? []
+  ).map((m) => m.toLowerCase());
+}
+
+export function verifyScriptAgainstSource(
+  script: string,
+  sourceText: string,
+): GroundingReport {
+  const sentences = script
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (sentences.length === 0) {
+    return { score: 0, claims: [] };
+  }
+
+  const normalizedSource = sourceText.toLowerCase();
+  const sourceSnippets = sourceText
+    .split(/\r?\n|(?<=[.!?])\s+/)
+    .map((line) => line.replace(/^#+\s*/, "").trim())
+    .filter((line) => line.length >= 16);
+
+  const claims: GroundingClaim[] = sentences.map((sentence) => {
+    const metrics = extractMetrics(sentence);
+    const missingMetric = metrics.find(
+      (metric) => !normalizedSource.includes(metric),
+    );
+    if (missingMetric) {
+      return {
+        sentence,
+        verified: false,
+        reason: `Metric "${missingMetric}" not found in scraped page`,
+      };
+    }
+
+    const tokens = extractSignificantTokens(sentence);
+    if (tokens.length === 0) {
+      return {
+        sentence,
+        verified: true,
+        reason: "Conversational transition",
+      };
+    }
+
+    let bestQuote: string | undefined;
+    let bestHits = 0;
+
+    for (const snippet of sourceSnippets) {
+      const lowerSnippet = snippet.toLowerCase();
+      let hits = 0;
+      for (const tok of tokens) {
+        if (lowerSnippet.includes(tok)) {
+          hits += 1;
+        }
+      }
+      if (hits > bestHits) {
+        bestHits = hits;
+        bestQuote = snippet.slice(0, 140);
+      }
+    }
+
+    const globalHits = tokens.filter((t) => normalizedSource.includes(t)).length;
+    const ratio = globalHits / tokens.length;
+
+    if (bestHits >= 2 || ratio >= 0.4) {
+      return {
+        sentence,
+        verified: true,
+        matchedQuote: bestQuote,
+        reason:
+          bestHits >= 2
+            ? "Backed by scraped source snippet"
+            : "Terms match scraped product context",
+      };
+    }
+
+    return {
+      sentence,
+      verified: false,
+      reason: "Claim has low overlap with scraped source text",
+    };
+  });
+
+  const verifiedCount = claims.filter((c) => c.verified).length;
+  const score = Math.round((verifiedCount / claims.length) * 100);
+  return { score, claims };
+}
+
+export function estimateSpeechSeconds(script: string): number {
+  const words = script.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(5, Math.round((words / 145) * 60));
+}
+
+export function trimScriptToSeconds(script: string, maxSec: number): string {
+  const maxWords = Math.max(8, Math.floor((maxSec / 60) * 145));
+  const sentences = script
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (sentences.length === 0) return script;
+
+  const kept: string[] = [];
+  let wordsUsed = 0;
+  for (const sentence of sentences) {
+    const count = sentence.split(/\s+/).filter(Boolean).length;
+    if (kept.length === 0 || wordsUsed + count <= maxWords) {
+      kept.push(sentence);
+      wordsUsed += count;
+    } else {
+      break;
+    }
+  }
+
+  const joined = kept.join(" ");
+  const joinedWords = joined.split(/\s+/).filter(Boolean);
+  if (joinedWords.length <= maxWords) {
+    return joined;
+  }
+  return `${joinedWords.slice(0, maxWords).join(" ").replace(/[,;:-]+$/, "")}.`;
+}
+

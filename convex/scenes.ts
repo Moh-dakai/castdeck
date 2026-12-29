@@ -1,6 +1,10 @@
 import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation } from "./_generated/server";
 import { beatTypeValidator, captionSegmentValidator } from "./schema";
+import {
+  buildScriptTimedCaptions,
+  verifyScriptAgainstSource,
+} from "./pipelineHelpers";
 
 export const generateUploadUrl = mutation({
   args: {},
@@ -45,13 +49,34 @@ export const updateSceneContent = mutation({
     if (!scene) {
       throw new Error("Scene not found");
     }
+    const deck = await ctx.db.get("decks", scene.deckId);
+    const sourceText =
+      deck?.fullScrapedText || deck?.scrapedExcerpt || deck?.productSummary || "";
+    const grounding = verifyScriptAgainstSource(args.script, sourceText);
+    const durationSec = Math.max(4, Math.min(90, Math.round(args.durationSec)));
+    const timed = buildScriptTimedCaptions(
+      args.script,
+      durationSec,
+      deck?.presenterName,
+    );
+
     await ctx.db.patch("scenes", args.sceneId, {
       title: args.title.trim() || scene.title,
       beatType: args.beatType,
       script: args.script,
       visualCue: args.visualCue,
       keyPoints: args.keyPoints.map((p) => p.trim()).filter(Boolean),
-      durationSec: Math.max(4, Math.min(90, Math.round(args.durationSec))),
+      durationSec,
+      groundingScore: grounding.score,
+      groundingClaims: grounding.claims,
+      ...(scene.captionSource !== "assemblyai"
+        ? {
+            captionStatus: "ready" as const,
+            captionSource: "script-timed" as const,
+            vttCaptions: timed.vtt,
+            captions: timed.captions,
+          }
+        : {}),
     });
     await ctx.db.patch("decks", scene.deckId, { updatedAt: Date.now() });
   },
@@ -73,17 +98,34 @@ export const addScene = mutation({
     const nextOrder =
       existing.length > 0 ? existing[existing.length - 1].order + 1 : 0;
 
+    const deck = await ctx.db.get("decks", args.deckId);
+    const defaultScript =
+      "Explain the next core insight clearly for your audience.";
+    const sourceText =
+      deck?.fullScrapedText || deck?.scrapedExcerpt || deck?.productSummary || "";
+    const grounding = verifyScriptAgainstSource(defaultScript, sourceText);
+    const timed = buildScriptTimedCaptions(
+      defaultScript,
+      12,
+      deck?.presenterName,
+    );
+
     const sceneId = await ctx.db.insert("scenes", {
       deckId: args.deckId,
       order: nextOrder,
       beatType: args.beatType,
       title: args.title.trim() || "New Pitch Scene",
-      script: "Explain the next core insight clearly for your audience.",
+      script: defaultScript,
       visualCue: "Product UI spotlight with live metrics overlay.",
       keyPoints: ["Clear value proposition", "Live interactive walkthrough"],
       durationSec: 12,
       presenterStatus: "idle",
-      captionStatus: "none",
+      captionStatus: "ready",
+      captionSource: "script-timed",
+      vttCaptions: timed.vtt,
+      captions: timed.captions,
+      groundingScore: grounding.score,
+      groundingClaims: grounding.claims,
     });
 
     await ctx.db.patch("decks", args.deckId, { updatedAt: Date.now() });

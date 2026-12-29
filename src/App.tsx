@@ -4,12 +4,15 @@ import usePresence from "@convex-dev/presence/react";
 import {
   Check,
   Clapperboard,
+  Clock,
   Copy,
   ExternalLink,
   FileDown,
   Loader2,
   Pencil,
   Plus,
+  Scissors,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Users,
@@ -20,7 +23,11 @@ import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { PartnerStatusBar } from "./components/PartnerStatusBar";
 import { UrlIntakeHero } from "./components/UrlIntakeHero";
-import { PresenterPlayer, type StudioScene } from "./components/PresenterPlayer";
+import {
+  PresenterPlayer,
+  type StudioScene,
+  type TimelineReaction,
+} from "./components/PresenterPlayer";
 import { SceneEditorPanel } from "./components/SceneEditorPanel";
 
 function readDeckParam(): Id<"decks"> | null {
@@ -82,7 +89,10 @@ export default function App() {
 
   const createSampleDeck = useMutation(api.decks.createSampleDeck);
   const updateDeckMeta = useMutation(api.decks.updateDeckMeta);
+  const updateTargetDuration = useMutation(api.decks.updateTargetDuration);
+  const fitDeckToBudget = useMutation(api.decks.fitDeckToBudget);
   const deleteDeck = useMutation(api.decks.deleteDeck);
+  const sendReaction = useMutation(api.reactions.sendReaction);
   const updateSceneContent = useMutation(api.scenes.updateSceneContent);
   const addScene = useMutation(api.scenes.addScene);
   const moveScene = useMutation(api.scenes.moveScene);
@@ -128,6 +138,17 @@ export default function App() {
       ),
     [workspace?.comments, activeScene],
   );
+
+  const reactions = (workspace?.reactions ?? []) as TimelineReaction[];
+  const totalDurationSec = scenes.reduce((sum, s) => sum + s.durationSec, 0);
+  const targetDurationSec = workspace?.deck.targetDurationSec ?? 60;
+  const avgGroundingScore =
+    scenes.length > 0
+      ? Math.round(
+          scenes.reduce((sum, s) => sum + (s.groundingScore ?? 100), 0) /
+            scenes.length,
+        )
+      : 100;
 
   const handleGenerateDeck = async (params: {
     sourceUrl: string;
@@ -456,6 +477,16 @@ export default function App() {
                             : "Structured extractor"}
                         </span>
                       )}
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium border ${
+                          avgGroundingScore >= 80
+                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                            : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                        }`}
+                      >
+                        <ShieldCheck className="h-3 w-3" />
+                        {avgGroundingScore}% grounded
+                      </span>
                     </div>
                     <p className="text-sm text-zinc-400">
                       {workspace.deck.tagline}
@@ -463,6 +494,62 @@ export default function App() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs">
+                      <Clock className="h-3.5 w-3.5 text-zinc-400" />
+                      <span
+                        className={
+                          totalDurationSec > targetDurationSec
+                            ? "font-semibold text-amber-300"
+                            : "text-zinc-200"
+                        }
+                      >
+                        {totalDurationSec}s
+                      </span>
+                      <span className="text-zinc-500">/</span>
+                      <select
+                        value={targetDurationSec}
+                        onChange={(e) =>
+                          void updateTargetDuration({
+                            deckId: workspace.deck._id,
+                            targetDurationSec: Number(e.target.value),
+                          })
+                        }
+                        aria-label="Pitch time budget"
+                        className="bg-transparent text-zinc-300 focus:outline-none"
+                      >
+                        <option value={30} className="bg-zinc-900">
+                          30s
+                        </option>
+                        <option value={45} className="bg-zinc-900">
+                          45s
+                        </option>
+                        <option value={60} className="bg-zinc-900">
+                          60s
+                        </option>
+                        <option value={90} className="bg-zinc-900">
+                          90s
+                        </option>
+                        <option value={180} className="bg-zinc-900">
+                          180s
+                        </option>
+                      </select>
+                      {totalDurationSec > targetDurationSec && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void fitDeckToBudget({
+                              deckId: workspace.deck._id,
+                              targetDurationSec,
+                            })
+                          }
+                          className="ml-1 inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-2 py-0.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/30"
+                        >
+                          <Scissors className="h-3 w-3" />
+                          Fit
+                        </button>
+                      )}
+                    </div>
+
                     <button
                       type="button"
                       onClick={() => void handleGenerateAllPresenters()}
@@ -566,6 +653,16 @@ export default function App() {
                       scenes={scenes}
                       selectedSceneIndex={safeSceneIndex}
                       onSelectSceneIndex={setSelectedSceneIndex}
+                      reactions={reactions}
+                      onSendReaction={async (sceneId, kind, timestampMs) => {
+                        await sendReaction({
+                          deckId: workspace.deck._id,
+                          sceneId,
+                          kind,
+                          timestampMs,
+                          author: collaboratorName,
+                        });
+                      }}
                     />
 
                     {/* Scene Timeline Strip */}
@@ -614,23 +711,36 @@ export default function App() {
                               <div className="mt-1 truncate text-xs font-semibold text-zinc-100">
                                 {scene.title}
                               </div>
-                              <div className="mt-1.5 flex items-center gap-1 text-[10px] text-zinc-500">
-                                <span
-                                  className={`h-1.5 w-1.5 rounded-full ${
-                                    scene.presenterStatus === "ready"
-                                      ? "bg-emerald-400"
-                                      : scene.presenterStatus === "generating"
-                                        ? "bg-amber-400"
-                                        : "bg-zinc-600"
-                                  }`}
-                                />
-                                {scene.presenterMode === "hedra"
-                                  ? "Hedra"
-                                  : scene.presenterMode === "uploaded"
-                                    ? "Clip"
-                                    : scene.presenterStatus === "ready"
-                                      ? "Preview"
-                                      : "Draft"}
+                              <div className="mt-1.5 flex items-center justify-between text-[10px] text-zinc-500">
+                                <span className="inline-flex items-center gap-1">
+                                  <span
+                                    className={`h-1.5 w-1.5 rounded-full ${
+                                      scene.presenterStatus === "ready"
+                                        ? "bg-emerald-400"
+                                        : scene.presenterStatus === "generating"
+                                          ? "bg-amber-400"
+                                          : "bg-zinc-600"
+                                    }`}
+                                  />
+                                  {scene.presenterMode === "hedra"
+                                    ? "Hedra"
+                                    : scene.presenterMode === "uploaded"
+                                      ? "Clip"
+                                      : scene.presenterStatus === "ready"
+                                        ? "Preview"
+                                        : "Draft"}
+                                </span>
+                                {scene.groundingScore !== undefined && (
+                                  <span
+                                    className={
+                                      scene.groundingScore >= 80
+                                        ? "text-emerald-400"
+                                        : "text-amber-400"
+                                    }
+                                  >
+                                    {scene.groundingScore}%
+                                  </span>
+                                )}
                               </div>
                             </button>
                           );
