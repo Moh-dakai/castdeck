@@ -4,16 +4,16 @@
 - **Event:** Build Break
 - **What it does:** Collaborative URL-to-presenter pitch studio that scrapes a product URL, generates structured pitch scenes, renders AI presenter clips, and syncs live captions.
 - **Live app:** not deployed
-- **Repo:** none
-- **Frontend:** not deployed
-- **Convex deployment:** not deployed
+- **Repo:** https://github.com/Moh-dakai/castdeck
+- **Frontend:** Vercel
+- **Convex deployment:** unknown
 - **Components:** @convex-dev/presence
 - **Partner stack:** convex, firecrawl, assemblyai, hedra
 - **Convex features:** schema, tables, indexes, queries, mutations, actions, HTTP actions, file storage, realtime queries, AI Gateway
 - **Auth:** none
 - **AI models:** openai/gpt-4o-mini (via Convex AI Gateway)
-- **Started:** 2026-12-29T15:09:20Z
-- **Last updated:** 2026-12-29T15:45:22Z
+- **Started:** 2026-12-29T15:59:01Z
+- **Last updated:** 2026-12-29T15:59:01Z
 
 ## Partner evidence
 
@@ -24,5 +24,5 @@
 
 ## Log
 
-### 2026-12-29
-Built CastDeck, a collaborative URL-to-Presenter Pitch Studio, after scaffolding the Convex + React (Vite) workspace (`package.json`, `index.html`). Added `decks`, `scenes`, and `comments` tables with indexes, Convex File Storage uploads, `@convex-dev/presence` live room collaborators, HTTP endpoints (`/api/health`, `/api/deck`, `/api/scene.vtt`), and a `"use node";` pipeline supporting Firecrawl URL scraping, Convex AI Gateway (`convexGateway("openai/gpt-4o-mini")`) script generation, Hedra presenter video jobs, and AssemblyAI WebVTT captioning with local preview fallbacks when partner keys are unset (`convex/schema.ts`, `convex/convex.config.ts`, `convex/decks.ts`, `convex/scenes.ts`, `convex/comments.ts`, `convex/presence.ts`, `convex/http.ts`, `convex/pipeline.ts`, `convex/castdeck.test.ts`, `src/App.tsx`, `src/components/PresenterPlayer.tsx`, `src/components/SceneEditorPanel.tsx`, `src/components/UrlIntakeHero.tsx`, `src/components/PartnerStatusBar.tsx`). No Git repository is initialized yet, so timestamps rely on local file modification times.
+### 2026-12-29 - f47d504
+Built CastDeck, a collaborative URL-to-Presenter Pitch Studio, on Convex + React (Vite) and pushed the initial commit to GitHub (`package.json`, `index.html`). Added `decks`, `scenes`, and `comments` tables with indexes, Convex File Storage uploads, `@convex-dev/presence` live room collaborators, HTTP endpoints (`/api/health`, `/api/deck`, `/api/scene.vtt`), and a `"use node";` pipeline supporting Firecrawl URL scraping, Convex AI Gateway (`convexGateway("openai/gpt-4o-mini")`) script generation, Hedra presenter video jobs, and AssemblyAI WebVTT captioning with local preview fallbacks when partner keys are unset (`convex/schema.ts`, `convex/convex.config.ts`, `convex/decks.ts`, `convex/scenes.ts`, `convex/comments.ts`, `convex/presence.ts`, `convex/http.ts`, `convex/pipeline.ts`, `convex/castdeck.test.ts`, `src/App.tsx`, `src/components/PresenterPlayer.tsx`, `src/components/SceneEditorPanel.tsx`, `src/components/UrlIntakeHero.tsx`, `src/components/PartnerStatusBar.tsx`). Linked Vercel hosting (`castdeck`).
